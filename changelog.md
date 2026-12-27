@@ -1,3 +1,8 @@
+# JFP 1.8.3
+- 2.2091 and Geode 6 support (porting by abbakkio)
+- Removed the GMD-API dependency
+- Fixed scroll lists in the theme and preset popups
+
 # JFP 1.8.2 (July 22, 2026)
 - 2.2081 support
 - Bugfixes and touch-ups

@@ -6,9 +6,9 @@
 #include <string>
 #include <Geode/Geode.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
-#include <hjfod.gmd-api/include/GMD.hpp>
 #include <Geode/binding/LocalLevelManager.hpp>
 #include <Geode/ui/GeodeUI.hpp>
+#include <Geode/utils/base64.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <Geode/utils/file.hpp>
 #include "../utils/shared.hpp"
@@ -16,7 +16,29 @@
 #include "../ui/JFPMenuLayer.hpp"
 
 using namespace geode::prelude;
-using namespace gmd;
+
+// Turns a freshly generated level string (the body of a .gmd file) into an
+// editable local level. Returns nullptr if the string can't be parsed.
+static GJGameLevel* createLocalLevel(std::string const& levelString) {
+    std::string plist = "<?xml version=\"1.0\"?>"
+        "<plist version=\"1.0\" gjver=\"2.0\"><dict><k>root</k>"
+        + levelString + "</dict></plist>";
+
+    auto dict = std::make_unique<DS_Dictionary>();
+    if (!dict->loadRootSubDictFromString(plist)) return nullptr;
+    dict->stepIntoSubDictWithKey("root");
+
+    auto level = GJGameLevel::create();
+    level->dataLoaded(dict.get());
+    level->m_isEditable = true;
+    level->m_levelType = GJLevelType::Editor;
+
+    // jfpPackString encodes the description twice, so undo one layer
+    if (auto desc = base64::decodeString(level->m_levelDesc)) {
+        level->m_levelDesc = desc.unwrap();
+    }
+    return level;
+}
 
 #include <Geode/modify/LevelBrowserLayer.hpp>
 class $modify(LBGenerateLevelLayer, LevelBrowserLayer) {
@@ -50,22 +72,18 @@ class $modify(LBGenerateLevelLayer, LevelBrowserLayer) {
         // Special thanks to HJFod for their work on GDShare and GMD-API,
         // which was used as reference here - https://github.com/HJfod
         std::srand(std::time(0));
-        std::filesystem::path waveman = Mod::get()->getSaveDir() / "waveman.gmd";
+        asp::fs::Path waveman = Mod::get()->getSaveDir() / "waveman.gmd";
         std::string levelString = JFPGen::jfpStringGen(true);
         if (levelString.empty()) return;
         JFPGen::exportLvlStringGMD(waveman, levelString);
-        auto jfpImport = ImportGmdFile::from(waveman);
 
-        // infer filetype, should always be .gmd for us
-        jfpImport.tryInferType();  // .gmd
         // convert to GJGameLevel
-        auto jfpResult = jfpImport.intoLevel();
-        if (jfpResult.isErr()) return FLAlertLayer::create(
-            "Import Error", jfpResult.unwrapErr(), "Sure thing...")->show();
+        auto level = createLocalLevel(levelString);
+        if (!level) return FLAlertLayer::create(
+            "Import Error", "Unable to parse level data", "Sure thing...")->show();
 
         // Insert level object into local list
-        LocalLevelManager::get()->m_localLevels->insertObject(
-            jfpResult.unwrap(), 0);
+        LocalLevelManager::get()->m_localLevels->insertObject(level, 0);
 
         // create new scene
         auto newScene = CCScene::create();
